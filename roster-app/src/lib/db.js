@@ -15,20 +15,32 @@ const NO_ORG_COLUMN = new Set(['profiles']);
 
 // ─── Demo backend ────────────────────────────────────────────────────────────
 
+// Falls back to memory when browser storage is blocked (some embedded previews).
+let memoryState = null;
+
 function loadDemo() {
-  const raw = localStorage.getItem(STORE_KEY);
-  if (raw) return JSON.parse(raw);
+  try {
+    const raw = localStorage.getItem(STORE_KEY);
+    if (raw) return JSON.parse(raw);
+  } catch { /* storage unavailable */ }
+  if (memoryState) return structuredClone(memoryState);
   const seeded = seedDemo();
-  localStorage.setItem(STORE_KEY, JSON.stringify(seeded));
+  saveDemo(seeded);
   return seeded;
 }
 
 function saveDemo(state) {
-  localStorage.setItem(STORE_KEY, JSON.stringify(state));
+  memoryState = structuredClone(state);
+  try {
+    localStorage.setItem(STORE_KEY, JSON.stringify(state));
+  } catch { /* storage unavailable */ }
 }
 
 export function resetDemo() {
-  localStorage.removeItem(STORE_KEY);
+  memoryState = null;
+  try {
+    localStorage.removeItem(STORE_KEY);
+  } catch { /* storage unavailable */ }
 }
 
 const toMatch = m => (typeof m === 'string' ? { id: m } : m);

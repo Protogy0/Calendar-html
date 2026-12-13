@@ -36,7 +36,7 @@ export default function Layout() {
 
       <aside className={`fixed inset-y-0 left-0 z-30 flex w-60 flex-col bg-slate-900 text-white transition-transform lg:relative lg:translate-x-0 ${open ? 'translate-x-0' : '-translate-x-full'}`}>
         <div className="flex items-center gap-3 border-b border-slate-800 px-5 py-5">
-          <img src="/favicon.svg" alt="" className="h-8 w-8" />
+          <img src={`${import.meta.env.BASE_URL}favicon.svg`} alt="" className="h-8 w-8" />
           <div className="min-w-0">
             <div className="font-semibold leading-tight">Roster</div>
             <div className="truncate text-xs text-slate-400">{membership.organisation?.name}</div>

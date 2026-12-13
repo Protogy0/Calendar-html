@@ -33,7 +33,7 @@ export default function Login() {
     <div className="flex min-h-screen items-center justify-center p-4">
       <form onSubmit={submit} className="w-full max-w-sm rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
         <div className="mb-5 flex items-center gap-3">
-          <img src="/favicon.svg" alt="" className="h-9 w-9" />
+          <img src={`${import.meta.env.BASE_URL}favicon.svg`} alt="" className="h-9 w-9" />
           <div>
             <h1 className="font-semibold">Roster</h1>
             <p className="text-xs text-slate-500">{mode === 'signin' ? 'Sign in to your account' : 'Create an account'}</p>
