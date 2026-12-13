@@ -1,4 +1,6 @@
--- Roster Manager — Supabase Schema (proposal)
+-- Roster Manager — Supabase Schema
+-- Stored-slot model from the data model proposal, with one change agreed on 2026-12-13:
+-- profiles no longer require a login (auth_user_id is optional).
 -- Run once in: Supabase Dashboard → SQL Editor → New Query
 
 create extension if not exists btree_gist;
@@ -16,13 +18,24 @@ create table public.organisations (
   created_at  timestamptz default now()
 );
 
--- ─── PROFILES (one per auth user) ─────────────────────────────────────────────
+-- ─── PROFILES (one per person, with or without a login) ───────────────────────
+-- A person can be rostered without an account. When they later sign up and
+-- confirm the same email, app-functions.sql links the account to this row.
 create table public.profiles (
-  id          uuid primary key references auth.users(id) on delete cascade,
-  full_name   text not null,
-  phone       text,
-  created_at  timestamptz default now()
+  id            uuid primary key default gen_random_uuid(),
+  auth_user_id  uuid unique references auth.users(id) on delete set null,  -- null = no login
+  full_name     text not null,
+  email         text,
+  phone         text,
+  created_at    timestamptz default now()
 );
+create index on public.profiles (lower(email));
+
+-- The profile of whoever is signed in (null if they have none yet)
+create or replace function public.my_profile_id()
+returns uuid language sql stable security definer set search_path = '' as $$
+  select id from public.profiles where auth_user_id = (select auth.uid());
+$$;
 
 -- ─── ORG MEMBERS (who belongs to which organisation) ─────────────────────────
 create table public.org_members (
@@ -176,21 +189,21 @@ create trigger shift_assignments_fill
 create or replace function public.is_org_admin(p_org uuid)
 returns boolean language sql stable security definer set search_path = '' as $$
   select exists (select 1 from public.org_members m
-                 where m.org_id = p_org and m.user_id = (select auth.uid())
+                 where m.org_id = p_org and m.user_id = (select public.my_profile_id())
                    and m.active and m.role in ('owner', 'admin'));
 $$;
 
 create or replace function public.is_org_member(p_org uuid)
 returns boolean language sql stable security definer set search_path = '' as $$
   select exists (select 1 from public.org_members m
-                 where m.org_id = p_org and m.user_id = (select auth.uid()) and m.active);
+                 where m.org_id = p_org and m.user_id = (select public.my_profile_id()) and m.active);
 $$;
 
 create or replace function public.can_view_house(p_house uuid)
 returns boolean language sql stable security definer set search_path = '' as $$
   select exists (select 1 from public.house_members hm
                  join public.org_members m on m.org_id = hm.org_id and m.user_id = hm.user_id and m.active
-                 where hm.house_id = p_house and hm.user_id = (select auth.uid()))
+                 where hm.house_id = p_house and hm.user_id = (select public.my_profile_id()))
       or exists (select 1 from public.houses h where h.id = p_house and public.is_org_admin(h.org_id));
 $$;
 
@@ -198,7 +211,7 @@ create or replace function public.can_manage_house(p_house uuid)
 returns boolean language sql stable security definer set search_path = '' as $$
   select exists (select 1 from public.house_members hm
                  join public.org_members m on m.org_id = hm.org_id and m.user_id = hm.user_id and m.active
-                 where hm.house_id = p_house and hm.user_id = (select auth.uid())
+                 where hm.house_id = p_house and hm.user_id = (select public.my_profile_id())
                    and hm.access = 'manager')
       or exists (select 1 from public.houses h where h.id = p_house and public.is_org_admin(h.org_id));
 $$;
@@ -225,11 +238,17 @@ create policy "admins edit org" on public.organisations for update to authentica
 
 -- profiles: you, plus anyone in an organisation you belong to
 create policy "read colleagues" on public.profiles for select to authenticated
-  using (id = (select auth.uid())
+  using (auth_user_id = (select auth.uid())
          or exists (select 1 from public.org_members m
                     where m.user_id = profiles.id and public.is_org_member(m.org_id)));
-create policy "edit own profile" on public.profiles for all to authenticated
-  using (id = (select auth.uid())) with check (id = (select auth.uid()));
+create policy "edit own profile" on public.profiles for update to authenticated
+  using (auth_user_id = (select auth.uid())) with check (auth_user_id = (select auth.uid()));
+-- admins keep the details of people without a login up to date
+create policy "admins edit people without logins" on public.profiles for update to authenticated
+  using (auth_user_id is null and exists (select 1 from public.org_members m
+                                          where m.user_id = profiles.id and public.is_org_admin(m.org_id)))
+  with check (auth_user_id is null);
+-- new profiles are made by handle_new_user, create_organisation and add_person (app-functions.sql)
 
 -- org_members: members read the list, admins change it
 create policy "members read members" on public.org_members for select to authenticated
@@ -284,7 +303,7 @@ create policy "managers manage slots" on public.shift_slots for all to authentic
   using (public.can_manage_house(house_id)) with check (public.can_manage_house(house_id));
 
 create policy "read assignments" on public.shift_assignments for select to authenticated
-  using (public.can_view_house(house_id) or user_id = (select auth.uid()));
+  using (public.can_view_house(house_id) or user_id = (select public.my_profile_id()));
 create policy "managers manage assignments" on public.shift_assignments for all to authenticated
   using (public.can_manage_house(house_id)) with check (public.can_manage_house(house_id));
 -- ─── ROSTER BOARD (what the grid reads) ──────────────────────────────────────

@@ -68,8 +68,10 @@ export function OrgProvider({ children }) {
   };
 
   const isAdmin = membership?.role === 'owner' || membership?.role === 'admin';
+  // Membership rows point at profiles, which are not the same ids as logins.
+  const myProfileId = data.profiles.find(p => p.auth_user_id === user?.id)?.id ?? null;
   const myHouseAccess = useMemo(() => new Map(
-    data.house_members.filter(m => m.user_id === user?.id).map(m => [m.house_id, m.access])), [data.house_members, user]);
+    data.house_members.filter(m => m.user_id === myProfileId).map(m => [m.house_id, m.access])), [data.house_members, myProfileId]);
   const canManageHouse = useCallback(houseId => isAdmin || myHouseAccess.get(houseId) === 'manager', [isAdmin, myHouseAccess]);
   const managesAny = isAdmin || [...myHouseAccess.values()].includes('manager');
 
@@ -79,7 +81,9 @@ export function OrgProvider({ children }) {
     return data.org_members.map(m => ({
       ...m,
       full_name: prof.get(m.user_id)?.full_name ?? 'Unknown',
+      email: prof.get(m.user_id)?.email ?? null,
       phone: prof.get(m.user_id)?.phone ?? null,
+      has_login: !!prof.get(m.user_id)?.auth_user_id,
       role_ids: data.staff_roles.filter(r => r.user_id === m.user_id).map(r => r.role_id),
       houses: data.house_members.filter(h => h.user_id === m.user_id),
     })).sort((a, b) => a.full_name.localeCompare(b.full_name));
@@ -87,7 +91,7 @@ export function OrgProvider({ children }) {
 
   const value = {
     membership, orgId, db, ...data, people, reload, error, createOrganisation,
-    isAdmin, canManageHouse, managesAny, userId: user?.id,
+    isAdmin, canManageHouse, managesAny, userId: myProfileId,
   };
   return <OrgContext.Provider value={value}>{children}</OrgContext.Provider>;
 }

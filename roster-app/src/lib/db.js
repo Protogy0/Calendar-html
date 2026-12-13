@@ -5,12 +5,12 @@
 //   insert(table, row | rows)            returns inserted rows
 //   update(table, match, changes)        match = id string or { col: value }
 //   remove(table, match)
-//   rpc(name, args)                      generate_slots, add_person_by_email
+//   rpc(name, args)                      generate_slots, add_person
 import { supabase, isDemo } from './supabase';
 import { seedDemo, DEMO_ORG } from './demoData';
 import { planSlots } from './roster';
 
-const STORE_KEY = 'roster-demo-v2';
+const STORE_KEY = 'roster-demo-v3';
 const NO_ORG_COLUMN = new Set(['profiles']);
 
 // ─── Demo backend ────────────────────────────────────────────────────────────
@@ -157,6 +157,21 @@ const demo = {
       state.shift_slots.push(...slots);
       saveDemo(state);
       return slots.length;
+    }
+    if (name === 'add_person') {
+      const email = args.p_email?.trim().toLowerCase() || null;
+      if (email && state.profiles.some(p => p.email === email &&
+        state.org_members.some(m => m.user_id === p.id && m.active))) {
+        throw new Error(`${args.p_email} is already in this organisation`);
+      }
+      const pid = crypto.randomUUID();
+      const now = new Date().toISOString();
+      state.profiles.push({ id: pid, auth_user_id: null, full_name: args.p_full_name.trim(), email, phone: args.p_phone || null, created_at: now });
+      state.org_members.push({ org_id: DEMO_ORG, user_id: pid, role: args.p_org_role ?? 'member', active: true, created_at: now });
+      if (args.p_house) state.house_members.push({ org_id: DEMO_ORG, house_id: args.p_house, user_id: pid, access: 'staff', created_at: now });
+      for (const role_id of args.p_role_ids ?? []) state.staff_roles.push({ org_id: DEMO_ORG, user_id: pid, role_id });
+      saveDemo(state);
+      return pid;
     }
     throw new Error(`${name} is not available in demo mode`);
   },

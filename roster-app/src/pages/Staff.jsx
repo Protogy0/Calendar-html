@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { Plus, Pencil, Search } from 'lucide-react';
 import { useOrg } from '../context/OrgContext';
-import { isDemo } from '../lib/supabase';
 import { Button, Card, Field, Modal, PageHeader, EmptyState, ErrorNote, RoleDot, inputClass, inlineSelectClass } from '../components/ui';
 
 export default function Staff() {
@@ -35,8 +34,18 @@ export default function Staff() {
     }
   };
 
-  const saveEdit = async ({ person, roleIds, access, orgRole, active }) => {
+  const saveEdit = async ({ person, details, roleIds, access, orgRole, active }) => {
     const ok = await run(async () => {
+      if (isAdmin && !person.has_login) {
+        const changes = {
+          full_name: details.full_name.trim(),
+          email: details.email.trim().toLowerCase() || null,
+          phone: details.phone.trim() || null,
+        };
+        if (changes.full_name !== person.full_name || changes.email !== person.email || changes.phone !== person.phone) {
+          await db.update('profiles', person.user_id, changes);
+        }
+      }
       if (isAdmin) {
         const add = roleIds.filter(r => !person.role_ids.includes(r));
         const drop = person.role_ids.filter(r => !roleIds.includes(r));
@@ -60,15 +69,11 @@ export default function Staff() {
     if (ok) setEditing(null);
   };
 
-  const addPerson = async ({ name, email, orgRole }) => {
-    const ok = await run(async () => {
-      if (isDemo) {
-        const [p] = await db.insert('profiles', { full_name: name.trim(), phone: null });
-        await db.insert('org_members', { user_id: p.id, role: orgRole, active: true });
-      } else {
-        await db.rpc('add_person_by_email', { p_org: orgId, p_email: email, p_role: orgRole });
-      }
-    });
+  const addPerson = async f => {
+    const ok = await run(() => db.rpc('add_person', {
+      p_org: orgId, p_full_name: f.name.trim(), p_email: f.email.trim() || null, p_phone: f.phone.trim() || null,
+      p_house: f.house || null, p_role_ids: f.roleIds, p_org_role: f.orgRole,
+    }));
     if (ok) setAdding(false);
   };
 
@@ -77,7 +82,7 @@ export default function Staff() {
       <PageHeader
         title="Staff"
         description={`${people.filter(p => p.active).length} active people. Roles say which slots someone can fill; houses say where they work or manage.`}
-        actions={isAdmin && <Button onClick={() => setAdding(true)}><Plus className="h-4 w-4" /> Add person</Button>}
+        actions={managesAny && <Button onClick={() => setAdding(true)}><Plus className="h-4 w-4" /> Add person</Button>}
       />
       <ErrorNote>{error}</ErrorNote>
       <div className="mb-3 flex flex-wrap gap-2">
@@ -115,6 +120,8 @@ export default function Staff() {
                   <td className="px-4 py-2 font-medium">
                     {p.full_name}
                     {!p.active && <span className="ml-2 rounded bg-slate-100 px-1.5 py-0.5 text-xs">Inactive</span>}
+                    {!p.has_login && <span className="ml-2 rounded bg-amber-50 px-1.5 py-0.5 text-xs font-normal text-amber-700" title="Rostered without an account. They can sign up later with the same email.">No login</span>}
+                    {p.email && <div className="text-xs font-normal text-slate-400">{p.email}</div>}
                   </td>
                   <td className="px-4 py-2">
                     <div className="flex flex-wrap gap-1.5">
@@ -158,7 +165,8 @@ export default function Staff() {
       )}
       {adding && (
         <Modal title="Add a person" onClose={() => setAdding(false)}>
-          <AddPerson onCancel={() => setAdding(false)} onSave={addPerson} />
+          <AddPerson roles={roles} houses={houses.filter(h => canManageHouse(h.id))} isAdmin={isAdmin}
+            onCancel={() => setAdding(false)} onSave={addPerson} />
         </Modal>
       )}
     </div>
@@ -166,6 +174,7 @@ export default function Staff() {
 }
 
 function EditPerson({ person, roles, houses, isAdmin, canManageHouse, onSave, onCancel }) {
+  const [details, setDetails] = useState({ full_name: person.full_name, email: person.email ?? '', phone: person.phone ?? '' });
   const [roleIds, setRoleIds] = useState(person.role_ids);
   const [access, setAccess] = useState(Object.fromEntries(person.houses.map(h => [h.house_id, h.access])));
   const [orgRole, setOrgRole] = useState(person.role);
@@ -173,7 +182,20 @@ function EditPerson({ person, roles, houses, isAdmin, canManageHouse, onSave, on
   const toggleRole = id => setRoleIds(r => (r.includes(id) ? r.filter(x => x !== id) : [...r, id]));
 
   return (
-    <form className="space-y-4" onSubmit={e => { e.preventDefault(); onSave({ person, roleIds, access, orgRole, active }); }}>
+    <form className="space-y-4" onSubmit={e => { e.preventDefault(); onSave({ person, details, roleIds, access, orgRole, active }); }}>
+      {isAdmin && !person.has_login ? (
+        <div className="space-y-3">
+          <Field label="Full name"><input className={inputClass} value={details.full_name} onChange={e => setDetails({ ...details, full_name: e.target.value })} required /></Field>
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Email" hint="If they sign up with this email, their account is linked to this person.">
+              <input type="email" className={inputClass} value={details.email} onChange={e => setDetails({ ...details, email: e.target.value })} />
+            </Field>
+            <Field label="Phone"><input className={inputClass} value={details.phone} onChange={e => setDetails({ ...details, phone: e.target.value })} /></Field>
+          </div>
+        </div>
+      ) : person.has_login && (
+        <p className="rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-500">{person.full_name} has a login, so they keep their own name and contact details up to date.</p>
+      )}
       <Field label="Roles they can work" hint={isAdmin ? undefined : 'Only organisation admins can change roles.'}>
         <div className="flex flex-wrap gap-2">
           {roles.map(r => (
@@ -219,25 +241,45 @@ function EditPerson({ person, roles, houses, isAdmin, canManageHouse, onSave, on
   );
 }
 
-function AddPerson({ onSave, onCancel }) {
-  const [name, setName] = useState('');
-  const [email, setEmail] = useState('');
-  const [orgRole, setOrgRole] = useState('member');
+function AddPerson({ roles, houses, isAdmin, onSave, onCancel }) {
+  const [f, setF] = useState({ name: '', email: '', phone: '', house: isAdmin ? '' : houses[0]?.id ?? '', roleIds: [], orgRole: 'member' });
+  const set = k => e => setF({ ...f, [k]: e.target.value });
+  const toggleRole = id => setF({ ...f, roleIds: f.roleIds.includes(id) ? f.roleIds.filter(x => x !== id) : [...f.roleIds, id] });
   return (
-    <form className="space-y-3" onSubmit={e => { e.preventDefault(); onSave({ name, email, orgRole }); }}>
-      {isDemo ? (
-        <Field label="Full name"><input className={inputClass} value={name} onChange={e => setName(e.target.value)} required autoFocus /></Field>
-      ) : (
-        <Field label="Their email" hint="They need to have signed up already. After adding them, set their roles and houses.">
-          <input type="email" className={inputClass} value={email} onChange={e => setEmail(e.target.value)} required autoFocus />
+    <form className="space-y-3" onSubmit={e => { e.preventDefault(); onSave(f); }}>
+      <Field label="Full name"><input className={inputClass} value={f.name} onChange={set('name')} required autoFocus /></Field>
+      <div className="grid grid-cols-2 gap-3">
+        <Field label="Email (optional)" hint="No login needed. If they sign up later with this email, it links to them.">
+          <input type="email" className={inputClass} value={f.email} onChange={set('email')} />
         </Field>
-      )}
-      <Field label="Organisation access">
-        <select className={inputClass} value={orgRole} onChange={e => setOrgRole(e.target.value)}>
-          <option value="member">Member (houses decide what they see)</option>
-          <option value="admin">Admin (every house)</option>
-        </select>
+        <Field label="Phone (optional)"><input className={inputClass} value={f.phone} onChange={set('phone')} /></Field>
+      </div>
+      <Field label="Roles they can work">
+        <div className="flex flex-wrap gap-2">
+          {roles.map(r => (
+            <label key={r.id} className={`flex items-center gap-2 rounded-lg border px-3 py-1.5 text-sm ${f.roleIds.includes(r.id) ? 'border-indigo-300 bg-indigo-50' : 'border-slate-200'}`}>
+              <input type="checkbox" checked={f.roleIds.includes(r.id)} onChange={() => toggleRole(r.id)} />
+              <RoleDot color={r.colour ?? '#94a3b8'} /> {r.name}
+            </label>
+          ))}
+        </div>
       </Field>
+      <div className="grid grid-cols-2 gap-3">
+        <Field label="Works in">
+          <select className={inputClass} value={f.house} onChange={set('house')} required={!isAdmin}>
+            {isAdmin && <option value="">No house yet</option>}
+            {houses.map(h => <option key={h.id} value={h.id}>{h.name}</option>)}
+          </select>
+        </Field>
+        {isAdmin && (
+          <Field label="Organisation access">
+            <select className={inputClass} value={f.orgRole} onChange={set('orgRole')}>
+              <option value="member">Member (houses decide what they see)</option>
+              <option value="admin">Admin (every house)</option>
+            </select>
+          </Field>
+        )}
+      </div>
       <div className="flex justify-end gap-2 pt-2">
         <Button type="button" variant="secondary" onClick={onCancel}>Cancel</Button>
         <Button>Add</Button>

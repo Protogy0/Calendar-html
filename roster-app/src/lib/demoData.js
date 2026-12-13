@@ -68,7 +68,9 @@ export function seedDemo() {
   const profiles = []; const org_members = []; const staff_roles = []; const house_members = [];
   people.forEach(([full_name, role, house, access], i) => {
     const uid = i === 0 ? DEMO_USER : id('user');
-    profiles.push({ id: uid, full_name, phone: null, created_at: now });
+    const email = `${full_name.toLowerCase().replace(/[^a-z]+/g, '.')}@example.com`;
+    // The demo admin and the house managers have logins; everyone else is rostered without one.
+    profiles.push({ id: uid, auth_user_id: i === 0 || access ? uid : null, full_name, email, phone: null, created_at: now });
     org_members.push({ org_id: DEMO_ORG, user_id: uid, role: i === 0 ? 'owner' : 'member', active: true, created_at: now });
     if (role) staff_roles.push({ org_id: DEMO_ORG, user_id: uid, role_id: role.id });
     if (house) house_members.push({ org_id: DEMO_ORG, house_id: house.id, user_id: uid, access: access ?? 'staff', created_at: now });
