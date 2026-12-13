@@ -10,7 +10,7 @@ import Onboarding from '../pages/Onboarding';
 const nav = [
   { to: '/roster', icon: CalendarRange, label: 'Roster' },
   { to: '/houses', icon: Building2, label: 'Houses & wings' },
-  { to: '/shifts', icon: Clock, label: 'Shift templates' },
+  { to: '/shifts', icon: Clock, label: 'Shifts & roles' },
   { to: '/coverage', icon: LayoutGrid, label: 'Coverage' },
   { to: '/staff', icon: Users, label: 'Staff' },
 ];

@@ -1,101 +1,119 @@
-// Sample company used in demo mode (no Supabase settings).
-import { startOfWeek, weekDates, dayIndex, staffConflict } from './roster';
+// Sample organisation used in demo mode (no Supabase settings).
+// Shaped exactly like the tables in supabase/schema.sql.
+import { startOfWeek, addDays, planSlots, overlaps } from './roster';
 
-const ORG = 'demo-org';
+export const DEMO_ORG = 'demo-org';
+export const DEMO_USER = 'demo-user';
 
 export function seedDemo() {
   let n = 0;
   const id = p => `${p}-${++n}`;
-  const row = r => ({ org_id: ORG, created_at: new Date().toISOString(), ...r });
+  const now = new Date().toISOString();
+  const row = r => ({ org_id: DEMO_ORG, created_at: now, ...r });
+
+  const organisations = [{ id: DEMO_ORG, name: 'Demo Care Group', timezone: 'Australia/Sydney', created_at: now }];
 
   const houses = [
-    row({ id: id('house'), name: 'Oak House', address: '12 Oak St', sort_order: 0 }),
-    row({ id: id('house'), name: 'Banksia House', address: '4 Banksia Rd', sort_order: 1 }),
+    row({ id: id('house'), name: 'Banksia House', address: '4 Banksia Rd', timezone: null, active: true }),
+    row({ id: id('house'), name: 'Oak House', address: '12 Oak St', timezone: null, active: true }),
   ];
+  const [banksia, oak] = houses;
   const wings = [
-    row({ id: id('wing'), house_id: houses[0].id, name: 'East Wing', sort_order: 0 }),
-    row({ id: id('wing'), house_id: houses[0].id, name: 'West Wing', sort_order: 1 }),
-    row({ id: id('wing'), house_id: houses[1].id, name: 'North Wing', sort_order: 0 }),
-    row({ id: id('wing'), house_id: houses[1].id, name: 'Memory Care', sort_order: 1 }),
+    row({ id: id('wing'), house_id: oak.id, name: 'East Wing', sort_order: 0, active: true }),
+    row({ id: id('wing'), house_id: oak.id, name: 'West Wing', sort_order: 1, active: true }),
+    row({ id: id('wing'), house_id: banksia.id, name: 'North Wing', sort_order: 0, active: true }),
+    row({ id: id('wing'), house_id: banksia.id, name: 'Memory Care', sort_order: 1, active: true }),
   ];
   const roles = [
-    row({ id: id('role'), name: 'Registered Nurse', color: '#7c3aed' }),
-    row({ id: id('role'), name: 'Enrolled Nurse', color: '#0891b2' }),
-    row({ id: id('role'), name: 'Carer', color: '#059669' }),
+    row({ id: id('role'), name: 'Registered Nurse', colour: '#7c3aed' }),
+    row({ id: id('role'), name: 'Enrolled Nurse', colour: '#0891b2' }),
+    row({ id: id('role'), name: 'Carer', colour: '#059669' }),
   ];
   const [rn, en, carer] = roles;
 
-  const t = (role, name, start, end, sort) =>
-    row({ id: id('tpl'), role_id: role.id, name, start_time: start, end_time: end, sort_order: sort });
-  const templates = [
-    t(rn, 'RN AM', '07:00', '15:00', 0),
-    t(rn, 'RN PM', '15:00', '22:00', 1),
-    t(rn, 'RN Night', '22:00', '07:00', 2),
-    t(en, 'EN AM', '07:00', '15:00', 0),
-    t(carer, 'AM', '07:00', '15:00', 0),
-    t(carer, 'PM', '15:00', '22:00', 1),
-    t(carer, 'Night', '22:00', '07:00', 2),
-  ];
-  const [rnAm, rnPm, rnNight, enAm, cAm, cPm, cNight] = templates;
-  const weekdays = [0, 1, 2, 3, 4];
-  const all = [0, 1, 2, 3, 4, 5, 6];
+  const tpl = (name, s, e, colour) => row({ id: id('tpl'), name, start_time: `${s}:00`, end_time: `${e}:00`, break_minutes: 30, colour, active: true });
+  const shift_templates = [tpl('7-3', '07:00', '15:00', '#f59e0b'), tpl('3-10', '15:00', '22:00', '#3b82f6'), tpl('10-7', '22:00', '07:00', '#6366f1')];
+  const [am, pm, night] = shift_templates;
 
-  const req = (wing, tpl, count, days = all) =>
-    row({ id: id('req'), wing_id: wing.id, shift_template_id: tpl.id, required_count: count, days_of_week: days });
-  const requirements = [];
+  const weekStart = startOfWeek();
+  const effective_from = addDays(weekStart, -28);
+  const req = (house, wing, role, t, headcount, days = [1, 2, 3, 4, 5, 6, 7]) => row({
+    id: id('req'), house_id: house.id, wing_id: wing?.id ?? null, role_id: role.id, shift_template_id: t.id,
+    days_of_week: days, headcount, effective_from, effective_to: null,
+  });
+  const staffing_requirements = [];
   for (const w of wings) {
-    requirements.push(req(w, cAm, 2), req(w, cPm, 2), req(w, cNight, 1));
+    const h = houses.find(x => x.id === w.house_id);
+    staffing_requirements.push(req(h, w, carer, am, 2), req(h, w, carer, pm, 2), req(h, w, carer, night, 1));
   }
-  requirements.push(
-    req(wings[0], rnAm, 1), req(wings[0], rnPm, 1), req(wings[0], rnNight, 1),
-    req(wings[2], rnAm, 1), req(wings[2], rnPm, 1), req(wings[2], rnNight, 1),
-    req(wings[1], enAm, 1, weekdays), req(wings[3], enAm, 1, weekdays),
-  );
+  for (const h of houses) {
+    staffing_requirements.push(req(h, null, rn, am, 1), req(h, null, rn, pm, 1), req(h, null, rn, night, 1));
+  }
+  staffing_requirements.push(req(oak, wings[1], en, am, 1, [1, 2, 3, 4, 5]), req(banksia, wings[3], en, am, 1, [1, 2, 3, 4, 5]));
 
+  // People: [name, role, house, access]
   const people = [
-    ['Priya', 'Sharma', rn, 0], ['Tom', 'Nguyen', rn, 0], ['Grace', 'Okafor', rn, 1], ['Liam', 'Walsh', rn, 1],
-    ['Hannah', 'Lee', rn, 0], ['Mei', 'Chen', en, 0], ['Daniel', 'Costa', en, 1],
-    ['Aisha', 'Khan', carer, 0], ['Ben', 'Taylor', carer, 0], ['Chloe', 'Martin', carer, 0],
-    ['Dev', 'Patel', carer, 0], ['Ella', 'Brown', carer, 0], ['Finn', 'Murphy', carer, 0],
-    ['Gita', 'Rai', carer, 1], ['Harry', 'Smith', carer, 1], ['Isla', 'Wilson', carer, 1],
-    ['Jack', 'Moore', carer, 1], ['Kiri', 'Tane', carer, 1], ['Lucy', 'Evans', carer, 1],
-    ['Mohammed', 'Ali', carer, 0], ['Nina', 'Rossi', carer, 1], ['Oscar', 'Hughes', carer, 0],
-    ['Paula', 'Reyes', carer, 0], ['Quinn', 'Baker', carer, 0], ['Rosa', 'Diaz', carer, 0],
-    ['Sam', 'Cooper', carer, 0], ['Tara', 'Singh', carer, 0], ['Umar', 'Farooq', carer, 0],
-    ['Vera', 'Novak', carer, 1], ['Will', 'Turner', carer, 1], ['Xin', 'Zhao', carer, 1],
-    ['Yasmin', 'Haddad', carer, 1], ['Zac', 'Bell', carer, 1], ['Amara', 'Obi', carer, 1],
-    ['Joel', 'Park', rn, 0], ['Sofia', 'Greco', rn, 1], ['Ruby', 'Ward', en, 0], ['Max', 'Fischer', en, 1],
+    ['Demo Admin', null, null, null],
+    ['Grace Okafor', rn, oak, 'manager'], ['Liam Walsh', rn, banksia, 'manager'],
+    ['Priya Sharma', rn, oak], ['Tom Nguyen', rn, oak], ['Hannah Lee', rn, oak], ['Joel Park', rn, oak],
+    ['Sofia Greco', rn, banksia], ['Max Fischer', rn, banksia], ['Ana Silva', rn, banksia],
+    ['Mei Chen', en, oak], ['Ruby Ward', en, oak], ['Daniel Costa', en, banksia], ['Ivy Nash', en, banksia],
+    ...['Aisha Khan', 'Ben Taylor', 'Chloe Martin', 'Dev Patel', 'Ella Brown', 'Finn Murphy', 'Mohammed Ali',
+      'Oscar Hughes', 'Paula Reyes', 'Quinn Baker', 'Rosa Diaz', 'Sam Cooper', 'Tara Singh', 'Umar Farooq']
+      .map(name => [name, carer, oak]),
+    ...['Gita Rai', 'Harry Smith', 'Isla Wilson', 'Jack Moore', 'Kiri Tane', 'Lucy Evans', 'Nina Rossi',
+      'Vera Novak', 'Will Turner', 'Xin Zhao', 'Yasmin Haddad', 'Zac Bell', 'Amara Obi', 'Leo King']
+      .map(name => [name, carer, banksia]),
   ];
-  const staff = people.map(([first, last, role, h]) => row({
-    id: id('staff'), first_name: first, last_name: last, role_id: role.id,
-    home_house_id: houses[h].id, email: `${first.toLowerCase()}@example.com`, phone: '', active: true,
-  }));
+  const profiles = []; const org_members = []; const staff_roles = []; const house_members = [];
+  people.forEach(([full_name, role, house, access], i) => {
+    const uid = i === 0 ? DEMO_USER : id('user');
+    profiles.push({ id: uid, full_name, phone: null, created_at: now });
+    org_members.push({ org_id: DEMO_ORG, user_id: uid, role: i === 0 ? 'owner' : 'member', active: true, created_at: now });
+    if (role) staff_roles.push({ org_id: DEMO_ORG, user_id: uid, role_id: role.id });
+    if (house) house_members.push({ org_id: DEMO_ORG, house_id: house.id, user_id: uid, access: access ?? 'staff', created_at: now });
+  });
+  // A float carer who works both houses and can step up as an EN
+  const float = profiles.find(p => p.full_name === 'Sam Cooper');
+  house_members.push({ org_id: DEMO_ORG, house_id: banksia.id, user_id: float.id, access: 'staff', created_at: now });
+  staff_roles.push({ org_id: DEMO_ORG, user_id: float.id, role_id: en.id });
 
-  // Fill about four in five slots of this week, leaving visible gaps.
-  const dates = weekDates(startOfWeek());
-  const assignments = [];
-  let seed = 7;
+  // Slots for this week and next. Fill about four in five seats of this week; next week starts empty.
+  const shift_slots = [];
+  for (const h of houses) {
+    shift_slots.push(...planSlots({
+      requirements: staffing_requirements, templates: shift_templates, houseId: h.id,
+      from: weekStart, to: addDays(weekStart, 13), existing: shift_slots,
+    }).map(s => ({ id: id('slot'), created_at: now, notes: null, ...s })));
+  }
+  const shift_assignments = [];
+  const taken = [];
+  let seed = 11;
   const rand = () => ((seed = (seed * 9301 + 49297) % 233280) / 233280);
-  const wingHouse = new Map(wings.map(w => [w.id, w.house_id]));
-  for (const date of dates) {
-    for (const r of requirements) {
-      if (!r.days_of_week.includes(dayIndex(date))) continue;
-      const tpl = templates.find(x => x.id === r.shift_template_id);
-      for (let slot = 0; slot < r.required_count; slot++) {
-        if (rand() < 0.2) continue;
-        const pool = staff.filter(s =>
-          s.role_id === tpl.role_id &&
-          s.home_house_id === wingHouse.get(r.wing_id) &&
-          !assignments.some(a => a.staff_id === s.id && a.date === date) &&
-          !staffConflict({ staffId: s.id, date, template: tpl, assignments, templates, wings }));
-        if (!pool.length) continue;
-        const pick = pool[Math.floor(rand() * pool.length)];
-        assignments.push(row({
-          id: id('asg'), wing_id: r.wing_id, shift_template_id: tpl.id, date, staff_id: pick.id,
-        }));
-      }
+  const canWork = new Map(); // `${house}|${role}` → user ids
+  for (const hm of house_members) {
+    for (const sr of staff_roles.filter(x => x.user_id === hm.user_id)) {
+      const k = `${hm.house_id}|${sr.role_id}`;
+      if (!canWork.has(k)) canWork.set(k, []);
+      canWork.get(k).push(hm.user_id);
     }
   }
+  const nextWeek = addDays(weekStart, 7);
+  for (const s of shift_slots) {
+    if (s.shift_date >= nextWeek || rand() < 0.2) continue;
+    const pool = (canWork.get(`${s.house_id}|${s.role_id}`) ?? []).filter(uid =>
+      !taken.some(t => t.user_id === uid && (t.shift_date === s.shift_date || overlaps(t, s))));
+    if (!pool.length) continue;
+    const uid = pool[Math.floor(rand() * pool.length)];
+    taken.push({ user_id: uid, shift_date: s.shift_date, starts_at: s.starts_at, ends_at: s.ends_at });
+    shift_assignments.push({
+      id: id('asg'), org_id: DEMO_ORG, house_id: s.house_id, slot_id: s.id, user_id: uid,
+      status: 'assigned', assigned_by: DEMO_USER, created_at: now,
+    });
+  }
 
-  return { houses, wings, roles, shift_templates: templates, requirements, staff, assignments };
+  return {
+    organisations, profiles, org_members, houses, wings, house_members, roles, staff_roles,
+    shift_templates, staffing_requirements, shift_slots, shift_assignments,
+  };
 }

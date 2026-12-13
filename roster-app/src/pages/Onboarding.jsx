@@ -23,20 +23,20 @@ export default function Onboarding() {
   return (
     <div className="flex min-h-screen items-center justify-center p-4">
       <form onSubmit={submit} className="w-full max-w-sm rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
-        <h1 className="text-lg font-semibold">Set up your company</h1>
+        <h1 className="text-lg font-semibold">Set up your organisation</h1>
         <p className="mb-4 mt-1 text-sm text-slate-500">
-          You are not part of a company yet. Create one and you become its admin. To join an existing
-          company instead, ask its admin to add you.
+          You are not part of an organisation yet. Create one and you become its owner. To join an
+          existing one instead, ask its admin to add you by your email.
         </p>
         <ErrorNote>{error || loadError}</ErrorNote>
-        <Field label="Company name">
+        <Field label="Organisation name">
           <input className={inputClass} value={name} onChange={e => setName(e.target.value)} required autoFocus />
         </Field>
         <div className="mt-5 flex items-center justify-between">
           <button type="button" onClick={() => supabase.auth.signOut()} className="text-sm text-slate-500 hover:text-slate-700">
             Sign out
           </button>
-          <Button disabled={busy || !name.trim()}>{busy ? 'Creating…' : 'Create company'}</Button>
+          <Button disabled={busy || !name.trim()}>{busy ? 'Creating…' : 'Create organisation'}</Button>
         </div>
       </form>
     </div>

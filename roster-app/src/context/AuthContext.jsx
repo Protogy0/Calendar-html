@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useState } from 'react';
 import { supabase, isDemo } from '../lib/supabase';
 
 const AuthContext = createContext(null);
-const DEMO_USER = { id: 'demo-user', email: 'demo@roster.local' };
+const DEMO_USER = { id: 'demo-user', email: 'demo@roster.local' }; // matches demoData DEMO_USER
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(isDemo ? DEMO_USER : null);

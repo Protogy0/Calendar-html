@@ -8,6 +8,7 @@ export default function Login() {
   const { user } = useAuth();
   const [mode, setMode] = useState('signin');
   const [email, setEmail] = useState('');
+  const [fullName, setFullName] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
@@ -20,8 +21,9 @@ export default function Login() {
     setBusy(true);
     setError(null);
     setNotice(null);
-    const fn = mode === 'signin' ? supabase.auth.signInWithPassword : supabase.auth.signUp;
-    const { data, error: err } = await fn.call(supabase.auth, { email, password });
+    const { data, error: err } = mode === 'signin'
+      ? await supabase.auth.signInWithPassword({ email, password })
+      : await supabase.auth.signUp({ email, password, options: { data: { full_name: fullName.trim() } } });
     setBusy(false);
     if (err) setError(err.message);
     else if (mode === 'signup' && !data.session) setNotice('Check your email to confirm your account, then sign in.');
@@ -40,6 +42,11 @@ export default function Login() {
         <ErrorNote>{error}</ErrorNote>
         {notice && <div className="mb-4 rounded-lg bg-green-50 px-3 py-2 text-sm text-green-700">{notice}</div>}
         <div className="space-y-3">
+          {mode === 'signup' && (
+            <Field label="Full name">
+              <input className={inputClass} value={fullName} onChange={e => setFullName(e.target.value)} required />
+            </Field>
+          )}
           <Field label="Email">
             <input type="email" className={inputClass} value={email} onChange={e => setEmail(e.target.value)} required autoFocus />
           </Field>
